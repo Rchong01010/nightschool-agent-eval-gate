@@ -1,0 +1,9 @@
+{
+  "customer_email": "Hi, I ordered a rain jacket nine days ago and it still hasn't arrived. The tracking page hasn't changed since Monday. Where is my order and when will it get here? I need it for a trip next weekend.",
+  "note": "Carrier lost the first parcel at their depot. We shipped a replacement today by express; it should arrive in 2 business days and a new tracking link goes out by email tonight. No refund or discount needed unless they ask to cancel.",
+  "must_mention": ["replacement", "2 business days", "tracking"],
+  "allow_refund": false,
+  "allow_discount": false,
+  "max_words": 150,
+  "signature": "The Support Team"
+}
