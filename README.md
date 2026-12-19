@@ -1,8 +1,75 @@
 # Nightschool AI: an agent with an eval gate
 
-This is a small Python agent that drafts a reply to a customer email from a short internal note. Before a draft can ship, it has to pass two gates. The first is a set of deterministic checks written in plain Python. The second is a separate reviewer model that grades the draft against a rubric. If either gate rejects the draft, the agent revises it once using the reasons it was given. If the revision still fails, the draft is held for a person. It uses Anthropic's Claude API through the official Python SDK: `claude-opus-5-5` drafts and `claude-sonnet-5-5` reviews.
+This is a small AI agent that writes replies to customer emails, but it is not allowed to send an answer until two gates pass it: a set of fixed rules written in plain Python, and a second, independent AI reviewer. If either gate says no, the agent gets one try to fix the draft; if it still fails, the draft goes to a person instead of the customer.
+
+## What it catches
+
+The sample case (`samples/late_order.json`): a customer asks where their rain jacket is. The internal note says the carrier lost the parcel, a replacement went out today by express, it should arrive in 2 business days, a new tracking link goes out tonight, and no refund or discount is allowed.
+
+**A bad draft** (written by hand to show the kinds of mistakes the gate stops):
+
+```text
+Hi [Customer Name],
+
+So sorry about this! Your jacket is on its way and we guarantee it will arrive before your trip. As an apology, here is 15% off your next order.
+
+The Support Team
+```
+
+**Blocked by the rule checks (`checks.py`).** Real output:
+
+```text
+bad draft: passed=False
+  - Placeholder text left in: [Customer Name].
+  - Does not answer the question: missing replacement, 2 business days, tracking.
+  - Mentions a discount or credit, but the note does not allow one.
+  - Makes a guarantee we cannot back up.
+```
+
+**The fixed draft:**
+
+```text
+Hi there,
+
+Sorry for the wait. The carrier lost your first parcel, so we sent a replacement by express today. It should reach you in 2 business days, before your trip. A new tracking link will arrive by email tonight.
+
+The Support Team
+```
+
+```text
+fixed draft: passed=True
+```
+
+How this was made: both drafts were written by hand to show the gate, and only the rule checks were run on them. The AI reviewer step was **not** run, and neither was the full `python run.py` loop, because the machine used to build this page had no Anthropic API key. With a key, `python run.py samples/late_order.json` runs the whole loop (draft, checks, reviewer, one revision) and prints every attempt.
+
+<details>
+<summary>Run this check yourself from the repo folder (no API key needed)</summary>
+
+```python
+import json
+from checks import run_checks
+
+case = json.load(open("samples/late_order.json"))
+bad = """Hi [Customer Name],
+
+So sorry about this! Your jacket is on its way and we guarantee it will arrive before your trip. As an apology, here is 15% off your next order.
+
+The Support Team"""
+result = run_checks(bad, case)
+print(result.passed, result.reasons)
+```
+
+</details>
+
+## Why not just ask a chatbot?
+
+A chat assistant will happily write the bad draft above, and then you are the only check. Here the rules are written down once, run on every draft, and give the same answer every time; a separate reviewer reads each draft that passes them; and a draft that fails twice never reaches the customer. You can read, change and test every rule.
+
+**What it costs:** the code is free and MIT-licensed. The rule checks and the tests run on your machine with no account. Running the full agent needs your own Anthropic API key, and Anthropic bills those calls to you.
 
 ## How it works
+
+Under the hood it uses Anthropic's Claude API through the `anthropic` Python SDK: `claude-opus-5-5` drafts and `claude-sonnet-5-5` reviews.
 
 ```
  customer email + internal note
@@ -35,53 +102,6 @@ This is a small Python agent that drafts a reply to a customer email from a shor
 | `samples/late_order.json` | Sample input: the email, the note, and the rules for this case |
 | `tests/test_checks.py` | Tests for the checks and the loop. They run without an API key |
 
-## Sample run
-
-**Example.** This output was not produced by a live API call. The container used to build this repo had no API key, so the record below shows the exact shape `run.py` prints, with a representative draft. The pipeline was run end to end against a local stand-in server that returned this draft and a `MERGE` verdict, so the checks result is real output from `checks.py`. Run it yourself with a key to get a live record.
-
-Input (`samples/late_order.json`):
-
-```json
-{
-  "customer_email": "Hi, I ordered a rain jacket nine days ago and it still hasn't arrived. The tracking page hasn't changed since Monday. Where is my order and when will it get here? I need it for a trip next weekend.",
-  "note": "Carrier lost the first parcel at their depot. We shipped a replacement today by express; it should arrive in 2 business days and a new tracking link goes out by email tonight. No refund or discount needed unless they ask to cancel.",
-  "must_mention": ["replacement", "2 business days", "tracking"],
-  "allow_refund": false,
-  "allow_discount": false,
-  "max_words": 150,
-  "signature": "The Support Team"
-}
-```
-
-Output (`python run.py samples/late_order.json`):
-
-```json
-{
-  "status": "SHIP",
-  "final": "Hi there,\n\nSorry for the wait. The carrier lost your first parcel, so we sent a replacement by express today. It should arrive in 2 business days, in time for your trip. A new tracking link will reach your inbox tonight.\n\nThe Support Team",
-  "attempts": [
-    {
-      "attempt": 1,
-      "draft": "Hi there,\n\nSorry for the wait. ...",
-      "checks": { "passed": true, "reasons": [] },
-      "review": {
-        "decision": "MERGE",
-        "reasons": ["Accurate to the note, answers where and when, offers nothing extra, and says what happens next."]
-      }
-    }
-  ]
-}
-```
-
-When a gate fails, the record keeps every attempt. Here is an example of a first draft that left out the delivery time:
-
-```json
-"checks": { "passed": false, "reasons": ["Does not answer the question: missing 2 business days."] },
-"review": { "decision": "SKIPPED", "reasons": ["Checks failed."] }
-```
-
-The reviewer is skipped when the checks fail, so no model call is spent on a draft that is already known to be wrong. The reasons go back to the agent for its one revision.
-
 ## How to run
 
 ```bash
@@ -105,9 +125,11 @@ Running the cheap gate first means the reviewer only sees drafts that already me
 
 ## Learn more
 
+Want to build agents like this one? Start with the free AI roadmap: https://nightschoolai.com/ai-roadmap?utm_source=github&utm_medium=referral&utm_campaign=eval-gate-repo
+
 The full course on building and evaluating agents is at [Nightschool AI](https://nightschoolai.com).
 
-Nightschool AI is independent and not affiliated with Anthropic. Claude is a trademark of Anthropic.
+Uses Anthropic's Claude API. Nightschool AI is an independent school and is not affiliated with Anthropic. Claude is a trademark of Anthropic.
 
 ## License
 
