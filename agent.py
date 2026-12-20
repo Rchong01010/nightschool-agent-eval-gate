@@ -1,6 +1,6 @@
 """The drafting agent: turns a customer email and a short internal note into a reply.
 
-Uses Anthropic's Claude API through the official `anthropic` SDK. The client
+Uses Anthropic's Claude API through the `anthropic` Python SDK. The client
 reads ANTHROPIC_API_KEY from the environment.
 """
 
